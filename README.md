@@ -2,7 +2,6 @@
 
 A beginner-friendly 3D graphics & physics engine testbed written in C++ using **Raylib**.
 
-Raylib is the C++ equivalent of `macroquad`: clean, lightweight, and human-readable. It handles windowing and 3D drawing so you can focus on learning C++, 3D vector math, and physics simulation without getting lost in raw OpenGL shader boilerplate.
 
 ## Features
 - **Spherical Orbit Camera**: Orbit around an arbitrary 3D target point with radius, height, azimuth, and rotation frequency.
