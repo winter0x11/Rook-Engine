@@ -8,6 +8,7 @@ find_package(raylib REQUIRED)
 
 add_executable(engine_demo
     src/main.cpp
+    src/physics.cpp
 )
 
 target_include_directories(engine_demo PRIVATE src)

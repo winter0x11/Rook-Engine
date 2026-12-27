@@ -68,6 +68,60 @@ inline void Begin(const char* title, float x = 15.0f, float y = 15.0f, float wid
     }
 }
 
+// A simple push button that returns true on click
+inline bool Button(const char* label) {
+    if (isCollapsed) return false;
+
+    Vector2 mouse = GetMousePosition();
+    float itemH = 24.0f;
+    float btnW = panelW - 16.0f;
+    float btnH = 20.0f;
+    float btnX = panelX + 8.0f;
+    float btnY = cursorY + 2.0f;
+
+    Rectangle btnRect = { btnX, btnY, btnW, btnH };
+    bool hovered = CheckCollisionPointRec(mouse, btnRect);
+    bool clicked = false;
+
+    if (hovered) {
+        isMouseCaptured = true;
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            clicked = true;
+        }
+    }
+
+    // Button states: active pressed, hover, or normal
+    Color bgColor;
+    if (hovered) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            bgColor = Color{ 40, 90, 160, 255 };
+        } else {
+            bgColor = Color{ 60, 95, 150, 255 };
+        }
+    } else {
+        bgColor = Color{ 40, 55, 85, 255 };
+    }
+
+    Color borderColor;
+    if (hovered) {
+        borderColor = Color{ 110, 165, 240, 255 };
+    } else {
+        borderColor = Color{ 70, 95, 140, 255 };
+    }
+
+    DrawRectangleRec(btnRect, bgColor);
+    DrawRectangleLinesEx(btnRect, 1.0f, borderColor);
+
+    // Center label inside the button
+    int textWidth = MeasureText(label, 11);
+    int textX = (int)(btnX + (btnW - textWidth) * 0.5f);
+    int textY = (int)(btnY + 4.0f);
+    DrawText(label, textX, textY, 11, Color{ 235, 240, 250, 255 });
+
+    cursorY += itemH;
+    return clicked;
+}
+
 // A simple toggle checkbox
 inline bool Checkbox(const char* label, bool* value) {
     if (isCollapsed) return false;

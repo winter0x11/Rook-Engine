@@ -3,7 +3,7 @@ CXXFLAGS ?= -std=c++17 -O2 -Wall -Wextra
 INCLUDES = -Isrc
 LIBS = -lraylib -lm
 
-SRCS = src/main.cpp
+SRCS = src/main.cpp src/physics.cpp
 OBJS = $(SRCS:.cpp=.o)
 TARGET = engine_demo
 

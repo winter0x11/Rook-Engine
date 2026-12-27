@@ -1,26 +1,13 @@
 #include "raylib.h"
 #include "raymath.h"
-#include "rlgl.h" // Raylib's friendly OpenGL helper (lets us push/pop matrices easily)
+#include "rlgl.h" // Raylib's friendly OpenGL helper (let push/pop matrices easily)
 #include <cmath>
 #include <vector>
 
 #include "gui.hpp"
-
-//
-// Hey! Welcome to your C++ 3D starter engine.
-//
-// We are using Raylib because it takes care of all the annoying OpenGL plumbing
-// (window creation, GLSL shader compilation, buffer pointers) so you can focus
-// on what actually matters: 3D math, camera controls, and physics!
-//
-
-// A simple struct describing each block in our 5-cube tower
-struct Block {
-    Vector3 position; // Where the center of the block is in 3D world space
-    Vector3 size;     // Width (X), Height (Y), Depth (Z)
-    float rotationY;  // Rotation around the vertical Y axis (in degrees)
-    Color color;      // Warm amber/terracotta color for the block
-};
+#include "block.hpp"
+#include "math_utils.hpp"
+#include "physics.hpp"
 
 int main() {
     // 1. Open the game window
@@ -34,7 +21,7 @@ int main() {
     Vector3 orbitPoint = { 0.0f, 4.225f, 0.0f }; // Center point the camera stares at
     float radius = 13.598f;                      // How far the camera is from the center
     float height = 10.600f;                      // Camera height above ground
-    float frequency = 0.300f;                   // How fast the camera spins when playing
+    float frequency = 0.300f;                    // How fast the camera spins when playing
     float azimuth = 45.0f;                       // Current camera angle in degrees
     bool play = true;                            // True = auto spin camera, False = paused
     bool showGrid = true;                        // Toggle the 3D grid floor on/off
@@ -43,6 +30,9 @@ int main() {
     float lightAzimuth = 124.335f;
     float lightElevation = 52.488f;
 
+    // Physics settings (exposed to the GUI sliders)
+    PhysicsParams phys;
+
     // Raylib's 3D Camera structure
     Camera3D camera{};
     camera.target = orbitPoint;
@@ -50,14 +40,15 @@ int main() {
     camera.fovy = 45.0f;                     // Field of view in degrees
     camera.projection = CAMERA_PERSPECTIVE;
 
-    // 3. Define the 5 stacked blocks in the tower
-    // Notice how each block sits neatly on top of the previous one with a slight twist!
+    // 3. Define the 5 stacked blocks in the tower with different weights (mass in kg)
+    // They start twisted in the air so when they crash down, their corners deflect each other into a dynamic scramble!
+    const std::vector<float> initialYaws = { 0.0f, 18.0f, -14.0f, 25.0f, -6.0f };
     std::vector<Block> tower = {
-        { { 0.0f, 0.85f, 0.0f }, { 2.6f, 1.7f, 2.6f },   0.0f, Color{ 175, 110,  55, 255 } },
-        { { 0.0f, 2.55f, 0.0f }, { 2.6f, 1.7f, 2.6f },  18.0f, Color{ 165, 105,  50, 255 } },
-        { { 0.0f, 4.25f, 0.0f }, { 2.6f, 1.7f, 2.6f }, -14.0f, Color{ 180, 115,  60, 255 } },
-        { { 0.0f, 5.95f, 0.0f }, { 2.6f, 1.7f, 2.6f },  25.0f, Color{ 160, 100,  45, 255 } },
-        { { 0.0f, 7.65f, 0.0f }, { 2.6f, 1.7f, 2.6f },  -6.0f, Color{ 185, 120,  65, 255 } }
+        { { 0.0f,  4.0f, 0.0f }, { 2.6f, 1.7f, 2.6f }, { 0.0f,   0.0f, 0.0f }, Color{ 175, 110,  55, 255 }, {0,0,0}, {0,0,0}, 10.0f }, // 10.0 kg (heavy base)
+        { { 0.0f,  7.0f, 0.0f }, { 2.6f, 1.7f, 2.6f }, { 0.0f,  18.0f, 0.0f }, Color{ 165, 105,  50, 255 }, {0,0,0}, {0,0,0},  5.0f }, //  5.0 kg
+        { { 0.0f, 10.0f, 0.0f }, { 2.6f, 1.7f, 2.6f }, { 0.0f, -14.0f, 0.0f }, Color{ 180, 115,  60, 255 }, {0,0,0}, {0,0,0},  2.5f }, //  2.5 kg
+        { { 0.0f, 13.0f, 0.0f }, { 2.6f, 1.7f, 2.6f }, { 0.0f,  25.0f, 0.0f }, Color{ 160, 100,  45, 255 }, {0,0,0}, {0,0,0},  1.2f }, //  1.2 kg
+        { { 0.0f, 16.0f, 0.0f }, { 2.6f, 1.7f, 2.6f }, { 0.0f,  -6.0f, 0.0f }, Color{ 185, 120,  65, 255 }, {0,0,0}, {0,0,0},  0.5f }  //  0.5 kg (light top)
     };
 
     // Beautiful teal floor color from your screenshot
@@ -67,15 +58,30 @@ int main() {
     bool isDraggingMouse = false;
     float lastMouseX = 0.0f;
 
+    // Helper lambda to reset blocks up in the air
+    auto restartFall = [&tower, &initialYaws]() {
+        for (size_t i = 0; i < tower.size(); i++) {
+            tower[i].position = { 0.0f, 4.0f + (float)i * 3.0f, 0.0f };
+            tower[i].velocity = { 0.0f, 0.0f, 0.0f };
+            tower[i].rotation = { 0.0f, initialYaws[i], 0.0f };
+            tower[i].angularVelocity = { 0.0f, 0.0f, 0.0f };
+        }
+    };
+
     // -------------------------------------------------------------
     // Main Game / Engine Loop (Runs 60 times every second)
     // -------------------------------------------------------------
     while (!WindowShouldClose()) {
-        float dt = GetFrameTime(); // Seconds since the last frame (e.g. ~0.016s at 60fps)
+        float dt = std::min(GetFrameTime(), 0.05f); // Seconds since last frame (clamped)
 
-        // --- Step A: Update Camera Position ---
+        // --- Step A: Physics simulation (see physics.cpp) ---
+        if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_R)) {
+            restartFall();
+        }
+        StepPhysics(tower, dt, phys);
+
+        // --- Step B: Update Camera Position (see math_utils.hpp) ---
         if (play) {
-            // Spin the camera around automatically
             azimuth += frequency * 360.0f * dt;
             if (azimuth >= 360.0f) azimuth -= 360.0f;
         }
@@ -95,25 +101,12 @@ int main() {
             azimuth -= dx * 0.4f; // Rotate based on mouse drag speed
         }
 
-        // Convert our spherical angles (azimuth, radius, height) into a 3D (X, Y, Z) point!
-        float rad = azimuth * DEG2RAD;
-        camera.position.x = orbitPoint.x + radius * std::sin(rad);
-        camera.position.y = height;
-        camera.position.z = orbitPoint.z + radius * std::cos(rad);
+        camera.position = OrbitCameraPosition(orbitPoint, radius, height, azimuth);
         camera.target = orbitPoint;
 
-        // Calculate the light direction vector from the GUI azimuth/elevation angles
-        float lAzRad = lightAzimuth * DEG2RAD;
-        float lElRad = lightElevation * DEG2RAD;
-        Vector3 lightDir = {
-            std::cos(lElRad) * std::sin(lAzRad),
-            std::sin(lElRad),
-            std::cos(lElRad) * std::cos(lAzRad)
-        };
-        // Normalize so its length is exactly 1.0
-        lightDir = Vector3Normalize(lightDir);
+        Vector3 lightDir = LightDirection(lightAzimuth, lightElevation);
 
-        // --- Step B: Start Drawing ---
+        // --- Step C: Start Drawing ---
         BeginDrawing();
             // Clear screen to dark charcoal/slate
             ClearBackground(Color{ 8, 12, 18, 255 });
@@ -126,9 +119,7 @@ int main() {
                 // 1. Draw the Teal Ground Floor
                 DrawPlane(Vector3{ 0.0f, 0.0f, 0.0f }, Vector2{ 50.0f, 50.0f }, tealFloor);
 
-                // 2. Draw Dynamic Ground Shadows
-                // Super intuitive shadow: if light comes from the right, shadow falls to the left!
-                // The higher up the block is (block.position.y), the further the shadow stretches.
+                // 2. Draw Dynamic Ground Shadows (Flush with floor, no 3D tilt clipping)
                 Color shadowColor = Color{ 5, 45, 50, 190 }; // Dark silhouette on the teal floor
 
                 for (const auto& block : tower) {
@@ -137,7 +128,8 @@ int main() {
                         float shadowZ = block.position.z - lightDir.z * (block.position.y * 0.6f);
 
                         rlTranslatef(shadowX, 0.002f, shadowZ);
-                        rlRotatef(block.rotationY, 0.0f, 1.0f, 0.0f);
+                        // Rotate only around Y (yaw) so the planar shadow remains flush with the floor
+                        rlRotatef(block.rotation.y, 0.0f, 1.0f, 0.0f);
 
                         // Draw flattened shadow box right on the floor
                         DrawCube(Vector3{ 0.0f, 0.0f, 0.0f }, block.size.x, 0.005f, block.size.z, shadowColor);
@@ -148,7 +140,9 @@ int main() {
                 for (const auto& block : tower) {
                     rlPushMatrix();
                         rlTranslatef(block.position.x, block.position.y, block.position.z);
-                        rlRotatef(block.rotationY, 0.0f, 1.0f, 0.0f);
+                        // Exact matrix matching our physical corners
+                        Matrix rotMat = MatrixRotateXYZ(Vector3{ block.rotation.x * DEG2RAD, block.rotation.y * DEG2RAD, block.rotation.z * DEG2RAD });
+                        rlMultMatrixf(MatrixToFloat(rotMat));
 
                         // Draw the solid block
                         DrawCube(Vector3{ 0.0f, 0.0f, 0.0f }, block.size.x, block.size.y, block.size.z, block.color);
@@ -169,8 +163,14 @@ int main() {
             // 2D Immediate-Mode GUI Pass (Drawn on top of 3D)
             // ---------------------------------------------------------
             gui::Begin("Point orbit GUI", 15.0f, 15.0f, 240.0f);
+                if (gui::Button("Restart Fall")) {
+                    restartFall();
+                }
                 gui::Checkbox("Play", &play);
                 gui::Checkbox("Show grid", &showGrid);
+                gui::SliderFloat("gravity", &phys.gravity, 0.0f, 30.0f);
+                gui::SliderFloat("bounciness", &phys.restitution, 0.0f, 0.8f);
+                gui::SliderFloat("air drag", &phys.airDrag, 0.0f, 2.0f);
                 gui::SliderFloat("radius", &radius, 1.0f, 35.0f);
                 gui::SliderFloat("frequency", &frequency, 0.0f, 2.0f);
                 gui::SliderFloat("height", &height, -5.0f, 30.0f);
@@ -178,6 +178,9 @@ int main() {
                 gui::SliderFloat("Direction...", &lightAzimuth, 0.0f, 360.0f);
                 gui::SliderFloat("Direction...", &lightElevation, 10.0f, 85.0f);
             gui::End();
+
+            // Quick reminder of interactive controls
+            DrawText("Click 'Restart Fall' or press SPACE / R to drop blocks", 15, screenHeight - 25, 14, Color{ 180, 200, 220, 180 });
 
         EndDrawing();
     }
